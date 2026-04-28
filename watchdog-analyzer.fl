@@ -1,0 +1,42 @@
+;; watchdog-analyzer: AI 장애 분석 엔진
+;; 감지된 장애를 agent-memory에 전달하고 자동 패치 요청
+
+(define AGENT_MEMORY_URL "http://localhost:30250/agent/query")
+(define ANALYSIS_LOG "/root/kim/dclub-watchdog/logs/analysis.log")
+
+;; 장애 분석 요청
+(defn analyze-failure [$service $error]
+  (let [[$prompt (str "장애: " $error)]
+        [$url (str AGENT_MEMORY_URL "?question=" $prompt)]]
+    (do
+      (println (str "🤖 AI 분석 요청: " $service))
+      (let [[$result (http_get $url)]]
+        (if $result
+          (do
+            (println "✅ 분석 완료")
+            {:ok true :service $service :analysis $result})
+          (do
+            (println "❌ 분석 실패")
+            {:ok false :service $service}))))))
+
+;; 분석 결과 로그
+(defn log-analysis [$service $analysis]
+  (let [[$timestamp (now_iso)]
+        [$entry (str "[" $timestamp "] " $service ": " $analysis "\n")]]
+    (do
+      (file_append ANALYSIS_LOG $entry)
+      (println "📝 분석 기록 저장"))))
+
+;; 테스트 실행
+(defn test-analyzer []
+  (do
+    (file_mkdir "/root/kim/dclub-watchdog/logs")
+    (println "🚀 watchdog-analyzer 시작")
+    (let [[$result (analyze-failure "dclub-notes" "포트 30290 응답 없음")]]
+      (do
+        (if (get $result "ok")
+          (log-analysis (get $result "service") (get $result "analysis"))
+          (println "⚠️ 분석 실패"))
+        (println "✅ 완료")))))
+
+(test-analyzer)

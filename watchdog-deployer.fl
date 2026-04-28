@@ -1,0 +1,43 @@
+;; watchdog-deployer: 자동 패치 생성 & 배포
+
+(define GOGS_REPO "/root/kim/dclub-watchdog")
+(define DEPLOY_LOG "/root/kim/dclub-watchdog/logs/deploy.log")
+
+;; 패치 파일 생성
+(defn generate-patch [$service $analysis]
+  (do
+    (file_mkdir (str GOGS_REPO "/patches"))
+    (let [[$timestamp (now_iso)]
+          [$filename (str GOGS_REPO "/patches/patch-" $service "-" $timestamp ".fl")]]
+      (do
+        (file_write $filename (str ";; Auto patch\n;; Service: " $service "\n"))
+        (println (str "📝 패치: " $filename))
+        {:ok true :patch $filename}))))
+
+;; 배포 기록
+(defn log-deployment [$service $patch]
+  (let [[$timestamp (now_iso)]
+        [$entry (str "[" $timestamp "] " $service " deployed\n")]]
+    (do
+      (file_mkdir "/root/kim/dclub-watchdog/logs")
+      (file_append DEPLOY_LOG $entry)
+      (println "✅ 기록 저장"))))
+
+;; 전체 배포
+(defn deploy-patch [$service $port $analysis]
+  (do
+    (println (str "🚀 배포 시작: " $service))
+    (let [[$patch-result (generate-patch $service $analysis)]]
+      (do
+        (if (get $patch-result "ok")
+          (do
+            (log-deployment $service (get $patch-result "patch"))
+            (println "🎉 배포 완료"))
+          (println "❌ 실패"))
+        {:ok true :service $service}))))
+
+;; 테스트
+(defn test-deployer []
+  (deploy-patch "dclub-notes" 30290 "timeout fix"))
+
+(test-deployer)

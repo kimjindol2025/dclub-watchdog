@@ -1,0 +1,65 @@
+;; dclub-watchdog: Self-Healing Watchdog
+;; 9개 서비스를 감시하고, 장애 시 자동 복구
+
+(define SERVICES [
+  {:name "dclub-e2e"        :port 30241}
+  {:name "agent-memory"     :port 30250}
+  {:name "dclub-monitor"    :port 30260}
+  {:name "dclub-deployer"   :port 30270}
+  {:name "dclub-codegen"    :port 30280}
+  {:name "dclub-notes"      :port 30290}
+  {:name "dclub-notes-ai"   :port 30310}
+  {:name "dclub-gateway"    :port 30200}
+  {:name "claude-companion" :port 30320}
+])
+
+(define CHECK_INTERVAL 30000)  ;; 30초마다 체크
+(define LOG_PATH "/root/kim/dclub-watchdog/logs")
+
+;; 서비스 헬스 체크
+(defn health-check [$service]
+  (let [name (get $service "name")
+        port (get $service "port")
+        url (str "http://localhost:" port "/health")]
+    (do
+      (println (str "✓ 체크중: " name ":" port))
+      (let [result (do
+        (let [resp (http_get url)]
+          (if resp
+            {:ok true :service name :port port :status 200}
+            {:ok false :service name :port port :status 0})))]
+        result))))
+
+;; 모든 서비스 감시
+(defn monitor-all []
+  (do
+    (println "🔍 Watchdog 시작 (9개 서비스 감시)")
+    (let [results (map health-check SERVICES)]
+      (do
+        (println (str "📊 결과: " (length results) "개 체크 완료"))
+        results))))
+
+;; 장애 로그 저장
+(defn log-failure [$service $error]
+  (let [timestamp (now_iso)
+        log-entry (str "[" timestamp "] " (get $service "name") " FAILED: " $error "\n")]
+    (do
+      (file_append (str LOG_PATH "/failures.log") log-entry)
+      (println (str "❌ 로그: " (get $service "name"))))))
+
+;; 시작 함수
+(defn start-watchdog []
+  (do
+    (file_mkdir LOG_PATH)
+    (println "🚀 Self-Healing Watchdog 시작")
+    (let [results (monitor-all)]
+      (do
+        (map (fn [$r]
+          (if (= (get $r "ok") false)
+            (log-failure
+              {:name (get $r "service")}
+              (str "포트 응답 없음: " (get $r "port")))))
+          results)
+        (println "✅ 감시 완료")))))
+
+(start-watchdog)

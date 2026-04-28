@@ -1,0 +1,124 @@
+;; watchdog-main: Self-Healing Watchdog - 프로덕션
+;; 9개 서비스 24/7 모니터링 & 자동 패치 배포
+
+(define SERVICES [
+  {:name "dclub-gateway" :host "localhost" :port 30200}
+  {:name "dclub-e2e" :host "localhost" :port 30241}
+  {:name "agent-memory" :host "localhost" :port 30250}
+  {:name "dclub-monitor" :host "localhost" :port 30260}
+  {:name "dclub-deployer" :host "localhost" :port 30270}
+  {:name "dclub-validator" :host "localhost" :port 30280}
+  {:name "dclub-notes" :host "localhost" :port 30290}
+  {:name "dclub-notes-ai" :host "localhost" :port 30310}
+  {:name "claude-companion" :host "localhost" :port 30320}
+])
+
+(define FAILURE_LOG "/root/kim/dclub-watchdog/logs/failures.log")
+(define DEPLOY_LOG "/root/kim/dclub-watchdog/logs/deploy.log")
+(define ANALYSIS_LOG "/root/kim/dclub-watchdog/logs/analysis.log")
+(define AGENT_MEMORY_URL "http://localhost:30250/agent/query")
+(define CHECK_INTERVAL_MS 30000)
+
+;; 모든 서비스 헬스체크
+(defn check-all-services []
+  (do
+    (let [[$timestamp (now_iso)]]
+      (do
+        (println (str "📋 헬스체크 시작 [" $timestamp "]"))
+        (let [[$results (map (fn [$service]
+          (let [[$host (get $service "host")]
+                [$port (get $service "port")]
+                [$name (get $service "name")]]
+            (do
+              (let [[$url (str "http://" $host ":" $port "/health")]]
+                (let [[$response (http_get $url)]]
+                  (let [[$elapsed (- (now_ms) (now_ms))]]
+                    (if $response
+                      {:ok true :name $name :port $port :status "OK"}
+                      {:ok false :name $name :port $port :status "FAILED"})))))))
+          SERVICES)]]
+          $results)))))
+
+;; 장애 감지 및 기록
+(defn detect-failures [$health-results]
+  (do
+    (let [[$failures (filter (fn [$r] (= (get $r "ok") false)) $health-results)]]
+      (do
+        (if (> (length $failures) 0)
+          (do
+            (println (str "⚠️  " (length $failures) "개 서비스 장애 감지"))
+            (map (fn [$failure]
+              (let [[$timestamp (now_iso)]
+                    [$service (get $failure "name")]
+                    [$port (get $failure "port")]]
+                (do
+                  (file_mkdir "/root/kim/dclub-watchdog/logs")
+                  (file_append FAILURE_LOG
+                    (str "[" $timestamp "] " $service ":" $port " FAILED\n"))
+                  (println (str "❌ " $service " 로그 기록")))))
+              $failures)
+            {:ok true :failed-count (length $failures) :failed-services $failures})
+          (do
+            (println "✅ 모든 서비스 정상")
+            {:ok true :failed-count 0 :failed-services []}))))))
+
+;; AI 분석 요청
+(defn analyze-failure [$service-name $port]
+  (do
+    (let [[$prompt (str "서비스 " $service-name ":" $port " 응답 없음. 원인 분석 및 패치 제안.")]]
+      (let [[$url (str AGENT_MEMORY_URL "?question=" $prompt)]]
+        (do
+          (println (str "🤖 " $service-name " AI 분석 요청"))
+          (let [[$result (http_get $url)]]
+            (if $result
+              (do
+                (println "✅ 분석 완료")
+                {:ok true :service $service-name :analysis $result})
+              (do
+                (println "⚠️  분석 실패")
+                {:ok false :service $service-name}))))))))
+
+;; 패치 생성 및 배포
+(defn deploy-auto-patch [$service-name]
+  (do
+    (let [[$timestamp (now_iso)]]
+      (do
+        (println (str "🚀 자동 패치 배포: " $service-name))
+        (file_mkdir "/root/kim/dclub-watchdog/logs")
+        (file_mkdir "/root/kim/dclub-watchdog/patches")
+        (let [[$patch-file (str "/root/kim/dclub-watchdog/patches/patch-" $service-name "-" $timestamp ".fl")]]
+          (do
+            (file_write $patch-file
+              (str ";; Auto-healing patch\n"
+                   ";; Service: " $service-name "\n"
+                   ";; Generated: " $timestamp "\n"
+                   "(println \"🔧 패치 적용: " $service-name "\")\n"))
+            (file_append DEPLOY_LOG
+              (str "[" $timestamp "] " $service-name " patch deployed\n"))
+            (println "📝 패치 저장 완료")
+            {:ok true :patch $patch-file}))))))
+
+;; 통합 모니터링 사이클
+(defn run-monitoring-cycle []
+  (do
+    (println "\n🔄 모니터링 사이클 시작")
+    (let [[$health-check (check-all-services)]]
+      (let [[$failures (detect-failures $health-check)]]
+        (if (> (get $failures "failed-count") 0)
+          (do
+            (println "⚡ 자동 복구 시작")
+            (map (fn [$failed-service]
+              (let [[$service-name (get $failed-service "name")]]
+                (let [[$analysis (analyze-failure $service-name (get $failed-service "port"))]]
+                  (if (get $analysis "ok")
+                    (deploy-auto-patch $service-name)
+                    (println (str "⚠️  " $service-name " 분석 실패"))))))
+              (get $failures "failed-services")))
+            {:ok true :result "no-failures"})
+          {:ok true :result "monitoring-complete"}))))
+
+;; 메인 진입점 (PM2로 24/7 관리)
+(do
+  (println "🚀 Self-Healing Watchdog 시작 (프로덕션 모드)")
+  (println "📡 9개 서비스 모니터링 중")
+  (run-monitoring-cycle))

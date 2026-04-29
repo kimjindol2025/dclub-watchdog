@@ -54,8 +54,8 @@
 (defn auto-recover [$service-name]
   (do
     (println (str "🔧 복구 시도: " $service-name))
-    (let [[$result (shell_exec (str "pm2 restart " $service-name) "/")]]
-      (if (get $result "ok")
+    (let [[$result (shell_capture (str "pm2 restart " $service-name))]]
+      (if (= (get $result "code") 0)
         (do
           (file_append DEPLOY_LOG
             (str "[" (now_iso) "] " $service-name " restarted OK\n"))

@@ -1,0 +1,19 @@
+FREEDOC {
+  version: 1
+  spec: "2026-05"
+}
+
+IDENTITY {
+  what: dclub-watchdog
+  domain: observability
+  lang: FreeLang-v11
+}
+
+POSITION {
+  status: in_progress
+  current: production
+}
+
+MAP {
+  entry: app/server.fl
+}

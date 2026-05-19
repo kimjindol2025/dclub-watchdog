@@ -1,19 +1,27 @@
 FREEDOC {
-  version: 1
-  spec: "2026-05"
+  version: 2
+  entry: watchdog-main.fl
 }
-
 IDENTITY {
-  what: dclub-watchdog
-  domain: observability
-  lang: FreeLang-v11
+  what: dclub_watchdog
+  domain: dclub_devtools
+  lang: freelang_v11
+  purpose: auto_patch_watchdog
 }
-
 POSITION {
-  status: in_progress
-  current: production
+  status: done
+  stage: "production"
+  current: service_watch_auto_patch
+  next: [alert_webhook, self_heal]
+  note: "서비스 자동 감시·패치 워치독. 장애 감지→자동 패치→재배포. dclub-notes 전담"
 }
-
 MAP {
-  entry: app/server.fl
+  entry: watchdog-main.fl
+  files: [watchdog.fl, watchdog-deployer.fl, watchdog-analyzer.fl]
+  logs: logs
+  patches: patches
+}
+FIXED {
+  target: dclub-notes
+  mode: continuous_watch
 }
